@@ -240,9 +240,15 @@ def use_category(name=os.environ.get("WP_CATEGORY", "Jobs")):
         if len(posts) < 100:
             break
         page += 1
+    moved = 0
     for post_id in move:
-        api("POST", f"posts/{post_id}", json={"categories": [cat]})
-    print(f"category '{name}': moved {len(move)} posts")
+        r = requests.post(f"{WP}/posts/{post_id}", auth=AUTH, timeout=60,
+                          json={"categories": [cat]})
+        if r.ok:
+            moved += 1
+        else:
+            print(f"  could not move {post_id}: HTTP {r.status_code} {r.text[:200]}")
+    print(f"category '{name}': moved {moved} of {len(move)} posts")
     return cat
 
 

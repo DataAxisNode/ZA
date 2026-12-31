@@ -204,7 +204,7 @@ def post(job, key):
             f'<h2>How to apply</h2><p><a href="{html.escape(href)}" rel="nofollow noopener">'
             f"{html.escape(a)}</a></p>")
     r = requests.post(f"{WP}/posts", auth=AUTH, timeout=60, json={
-        "title": job["title"], "slug": slug, "content": body, "status": "publish",
+        "title": job["title"], "slug": slug, "content": body, "status": "publish", "categories": [CATEGORY],
         "meta": {"_jk_jobposting": json.dumps(schema(job))}})
     r.raise_for_status()
     if not r.json().get("meta", {}).get("_jk_jobposting"):
@@ -222,6 +222,30 @@ def flag(job, reason):
         w.writerow([date.today(), reason, job["title"], job["company"], job["url"]])
 
 
+def use_category(name=os.environ.get("WP_CATEGORY", "Jobs")):
+    """Find or create the category, then move uncategorized job posts into it."""
+    def api(method, path, **kw):
+        r = requests.request(method, f"{WP}/{path}", auth=AUTH, timeout=60, **kw)
+        r.raise_for_status()
+        return r.json()
+    found = api("GET", "categories", params={"search": name, "per_page": 100})
+    cat = next((c["id"] for c in found if c["name"].lower() == name.lower()), None)
+    cat = cat or api("POST", "categories", json={"name": name})["id"]
+    old = api("GET", "categories", params={"slug": "uncategorized"})
+    page, move = 1, []
+    while old:
+        posts = api("GET", "posts", params={"categories": old[0]["id"], "per_page": 100,
+                                           "page": page, "context": "edit"})
+        move += [p["id"] for p in posts if p.get("meta", {}).get("_jk_jobposting")]
+        if len(posts) < 100:
+            break
+        page += 1
+    for post_id in move:
+        api("POST", f"posts/{post_id}", json={"categories": [cat]})
+    print(f"category '{name}': moved {len(move)} posts")
+    return cat
+
+
 def main():
     if not DRY and not (WP and all(AUTH)):
         raise SystemExit("Set WP_USERNAME and WP_APP_PASSWORD")
@@ -234,6 +258,9 @@ def main():
             seen = json.load(f)
     except FileNotFoundError:
         seen = {}
+    global CATEGORY
+    if not DRY:
+        CATEGORY = use_category()
     sources = [(n, board_urls(s, p), sel) for n, (s, p, sel) in BOARDS.items()]
     sources.append(("linkedin", linkedin_urls(),
                     "div.show-more-less-html__markup, div.description__text"))

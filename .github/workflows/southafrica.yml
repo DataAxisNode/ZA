@@ -1,0 +1,39 @@
+name: South Africa jobs
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Scrape only, do not post (1 = yes)'
+        default: '1'
+permissions:
+  contents: write
+concurrency:
+  group: southafrica-jobs
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests==2.33.1 beautifulsoup4==4.14.3 lxml==5.3.0
+      - run: python southafrica.py
+        env:
+          WP_API: https://jobs.dataaxisnode.com/southafrica/wp-json/wp/v2
+          WP_USERNAME: ${{ secrets.WP_USERNAME }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+          DRY_RUN: ${{ inputs.dry_run }}
+      - name: Save state
+        if: always()
+        run: |
+          git config user.name "southafrica-bot"
+          git config user.email "actions@users.noreply.github.com"
+          for f in southafrica_seen.json southafrica_flagged.csv; do [ -f "$f" ] && git add "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -m "southafrica: update state"
+          git pull --rebase
+          git push
